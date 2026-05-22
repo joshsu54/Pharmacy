@@ -1,154 +1,192 @@
 <%@ page language="java" contentType="application/json; charset=UTF-8" pageEncoding="UTF-8"%>
-<%@ page import="java.util.*" %>
-<%@ page import="java.text.SimpleDateFormat" %>
+<%@ page import="java.sql.*, java.util.*, java.text.SimpleDateFormat" %>
 <%
-    // 🌟 強制啟用 v13 最新記憶體
-    List<Map<String, Object>> inventory = (List<Map<String, Object>>) application.getAttribute("db_inventory_v13");
-    List<Map<String, Object>> requests = (List<Map<String, Object>>) application.getAttribute("db_requests_v13");
-
-    if (inventory == null) {
-        inventory = new ArrayList<>();
-        inventory.add(createMed("SN101", "普拿疼止痛錠 (Panadol)", 50, 45, 30, 150, false)); 
-        inventory.add(createMed("SN102", "降血糖藥 (Metformin)", 85, 60, 40, 250, true)); 
-        inventory.add(createMed("SN103", "伯基腸溶膠囊 (Aspirin)", 40, 35, 25, 300, true));
-        inventory.add(createMed("SN104", "脈優錠 (高血壓用藥)", 65, 55, 35, 450, true));
-        inventory.add(createMed("SN105", "冠脂妥 (降血脂藥)", 45, 50, 20, 520, true));
-        inventory.add(createMed("SN106", "康肯 (心律不整用藥)", 30, 40, 15, 380, true));
-        inventory.add(createMed("SN107", "泰克胃通 (胃潰瘍用藥)", 55, 60, 25, 600, true));
-        inventory.add(createMed("SN108", "保栓通 (抗凝血用藥)", 40, 45, 30, 1200, true));
-        inventory.add(createMed("SN109", "綜合感冒糖漿", 35, 40, 50, 120, false));
-        inventory.add(createMed("SN110", "抗組織胺 (過敏/尋麻疹)", 60, 50, 45, 180, false));
-        application.setAttribute("db_inventory_v13", inventory);
-    }
-
-    if (requests == null) {
-        requests = new ArrayList<>();
-        application.setAttribute("db_requests_v13", requests);
-    }
-
+    String dbPath = application.getRealPath("/") + "pharmacy.db";
+    String url = "jdbc:sqlite:" + dbPath;
+    
     request.setCharacterEncoding("UTF-8");
     String action = request.getParameter("action");
     String jsonResponse = "{\"status\":\"error\"}";
     SimpleDateFormat sdf = new SimpleDateFormat("MM/dd HH:mm");
-    String currentTimeStr = sdf.format(new Date());
+    String currentTimeStr = sdf.format(new java.util.Date());
 
     try {
-        if ("getInventory".equals(action)) { jsonResponse = buildInventoryJson(inventory); } 
-        else if ("getRequests".equals(action)) { jsonResponse = buildRequestsJson(requests); } 
-        else if ("buyerReserve".equals(action)) {
-            String itemName = request.getParameter("item"); String station = request.getParameter("station");
-            String payment = request.getParameter("payment"); String pickupTime = request.getParameter("pickupTime"); 
-            String paidStatus = request.getParameter("paidStatus"); 
-            
-            // 🌟 讀取數量與總價
-            String qtyStr = request.getParameter("qty");
-            int reserveQty = (qtyStr != null && !qtyStr.isEmpty()) ? Integer.parseInt(qtyStr) : 1;
-            String priceStr = request.getParameter("price");
-            int totalPrice = (priceStr != null && !priceStr.isEmpty()) ? Integer.parseInt(priceStr) : 150;
-            boolean success = false;
-
-            for (Map<String, Object> med : inventory) {
-                if (med.get("name").equals(itemName)) {
-                    // 🌟 判斷庫存是否大於等於使用者選擇的數量，並精準扣除
-                    if ("A".equals(station) && (int)med.get("stockA") >= reserveQty) { med.put("stockA", (int)med.get("stockA") - reserveQty); success = true; }
-                    else if ("B".equals(station) && (int)med.get("stockB") >= reserveQty) { med.put("stockB", (int)med.get("stockB") - reserveQty); success = true; }
-                    else if ("C".equals(station) && (int)med.get("stockC") >= reserveQty) { med.put("stockC", (int)med.get("stockC") - reserveQty); success = true; }
-                    break;
+        Class.forName("org.sqlite.JDBC");
+        try (Connection conn = DriverManager.getConnection(url)) {
+            // 初始化表格
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TABLE IF NOT EXISTS inventory (" +
+                    "id TEXT PRIMARY KEY, name TEXT, stockA INTEGER, stockB INTEGER, stockC INTEGER, price INTEGER, rxOnly BOOLEAN)");
+                stmt.execute("CREATE TABLE IF NOT EXISTS requests (" +
+                    "id TEXT PRIMARY KEY, from_station TEXT, to_station TEXT, item TEXT, qty INTEGER, " +
+                    "status TEXT, time TEXT, payment TEXT, pickupTime TEXT, paidStatus TEXT, price INTEGER, targetTime TEXT, dispatchTime TEXT)");
+                
+                // 填充預設資料
+                ResultSet rs = stmt.executeQuery("SELECT COUNT(*) AS count FROM inventory");
+                if (rs.next() && rs.getInt("count") == 0) {
+                    String[] defaultData = {
+                        "INSERT INTO inventory VALUES('SN101', '普拿疼止痛錠 (Panadol)', 50, 45, 30, 150, 0)",
+                        "INSERT INTO inventory VALUES('SN102', '降血糖藥 (Metformin)', 85, 60, 40, 250, 1)",
+                        "INSERT INTO inventory VALUES('SN103', '伯基腸溶膠囊 (Aspirin)', 40, 35, 25, 300, 1)",
+                        "INSERT INTO inventory VALUES('SN104', '脈優錠 (高血壓用藥)', 65, 55, 35, 450, 1)",
+                        "INSERT INTO inventory VALUES('SN105', '冠脂妥 (降血脂藥)', 45, 50, 20, 520, 1)",
+                        "INSERT INTO inventory VALUES('SN106', '康肯 (心律不整用藥)', 30, 40, 15, 380, 1)",
+                        "INSERT INTO inventory VALUES('SN107', '泰克胃通 (胃潰瘍用藥)', 55, 60, 25, 600, 1)",
+                        "INSERT INTO inventory VALUES('SN108', '保栓通 (抗凝血用藥)', 40, 45, 30, 1200, 1)",
+                        "INSERT INTO inventory VALUES('SN109', '綜合感冒糖漿', 35, 40, 50, 120, 0)",
+                        "INSERT INTO inventory VALUES('SN110', '抗組織胺 (過敏/尋麻疹)', 60, 50, 45, 180, 0)"
+                    };
+                    for (String q : defaultData) stmt.execute(q);
                 }
             }
-            if(success) {
-                Map<String, Object> resReq = new HashMap<>();
-                resReq.put("id", "RES-" + (int)(Math.random() * 9000 + 1000)); resReq.put("from", "民眾"); resReq.put("to", station);
-                resReq.put("item", itemName); resReq.put("status", "待領取"); resReq.put("time", currentTimeStr);
-                resReq.put("payment", payment); resReq.put("pickupTime", pickupTime); resReq.put("paidStatus", paidStatus); 
-                resReq.put("qty", reserveQty); // 🌟 寫入購買者指定的數量
-                resReq.put("price", totalPrice); // 🌟 寫入系統算好的總金額
-                requests.add(resReq); jsonResponse = "{\"status\":\"success\"}";
-            } else {
-                jsonResponse = "{\"status\":\"error\", \"message\":\"庫存不足，無法保留您指定的數量！\"}";
-            }
-        } 
-        else if ("completeReservation".equals(action)) {
-            String reqId = request.getParameter("reqId");
-            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "已領藥結案"); r.put("paidStatus", "已支付"); jsonResponse = "{\"status\":\"success\"}"; break; } }
-        }
-        else if ("addRequest".equals(action)) {
-            String from = request.getParameter("from"); String to = request.getParameter("to"); String item = request.getParameter("item");
-            int qty = Integer.parseInt(request.getParameter("qty") != null ? request.getParameter("qty") : "1");
-            String targetTime = request.getParameter("targetTime");
             
-            Map<String, Object> req = new HashMap<>();
-            req.put("id", "REQ-" + (int)(Math.random() * 9000 + 1000));
-            req.put("from", from); req.put("to", to); req.put("item", item); req.put("qty", qty);
-            req.put("status", "待審核"); req.put("time", currentTimeStr);
-            if(targetTime != null && !targetTime.isEmpty()) req.put("targetTime", targetTime);
-            
-            requests.add(req); jsonResponse = "{\"status\":\"success\"}";
-        }
-        else if ("approveRequest".equals(action)) {
-            String reqId = request.getParameter("reqId");
-            for (Map<String, Object> r : requests) {
-                if (r.get("id").equals(reqId)) {
-                    r.put("status", "已核准並出庫");
-                    String item = (String) r.get("item"); int qty = (Integer) r.get("qty");
-                    String from = (String) r.get("from"); String to = (String) r.get("to");
-                    for (Map<String, Object> med : inventory) {
-                        if (med.get("name").equals(item)) {
-                            if("A".equals(to)) med.put("stockA", (int)med.get("stockA") - qty);
-                            if("B".equals(to)) med.put("stockB", (int)med.get("stockB") - qty);
-                            if("C".equals(to)) med.put("stockC", (int)med.get("stockC") - qty);
-                            if("A".equals(from)) med.put("stockA", (int)med.get("stockA") + qty);
-                            if("B".equals(from)) med.put("stockB", (int)med.get("stockB") + qty);
-                            if("C".equals(from)) med.put("stockC", (int)med.get("stockC") + qty);
-                            break;
-                        }
+            // 處理 Actions
+            if ("getInventory".equals(action)) {
+                try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT * FROM inventory")) {
+                    StringBuilder sb = new StringBuilder("[");
+                    while (rs.next()) {
+                        sb.append(String.format("{\"id\":\"%s\",\"name\":\"%s\",\"stockA\":%d,\"stockB\":%d,\"stockC\":%d,\"price\":%d,\"rxOnly\":%b}", 
+                            rs.getString("id"), rs.getString("name"), rs.getInt("stockA"), rs.getInt("stockB"), rs.getInt("stockC"), rs.getInt("price"), rs.getBoolean("rxOnly")));
+                        sb.append(",");
                     }
-                    jsonResponse = "{\"status\":\"success\"}"; break;
+                    if(sb.length() > 1) sb.deleteCharAt(sb.length() - 1);
+                    sb.append("]");
+                    jsonResponse = sb.toString();
+                }
+            } 
+            else if ("getRequests".equals(action)) {
+                try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT * FROM requests")) {
+                    StringBuilder sb = new StringBuilder("[");
+                    while (rs.next()) {
+                        String pay = rs.getString("payment")!=null?rs.getString("payment"):"";
+                        String pTime = rs.getString("pickupTime")!=null?rs.getString("pickupTime"):"";
+                        String pStat = rs.getString("paidStatus")!=null?rs.getString("paidStatus"):"未支付";
+                        int price = rs.getInt("price");
+                        String tTime = rs.getString("targetTime")!=null?rs.getString("targetTime"):"";
+                        String dTime = rs.getString("dispatchTime")!=null?rs.getString("dispatchTime"):"";
+                        
+                        sb.append(String.format("{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"item\":\"%s\",\"qty\":%d,\"status\":\"%s\",\"time\":\"%s\",\"payment\":\"%s\",\"pickupTime\":\"%s\",\"paidStatus\":\"%s\",\"price\":%d,\"targetTime\":\"%s\",\"dispatchTime\":\"%s\"}", 
+                        rs.getString("id"), rs.getString("from_station"), rs.getString("to_station"), rs.getString("item"), rs.getInt("qty"), rs.getString("status"), rs.getString("time"), pay, pTime, pStat, price, tTime, dTime));
+                        sb.append(",");
+                    }
+                    if(sb.length() > 1) sb.deleteCharAt(sb.length() - 1);
+                    sb.append("]");
+                    jsonResponse = sb.toString();
+                }
+            }
+            else if ("buyerReserve".equals(action)) {
+                String itemName = request.getParameter("item"); String station = request.getParameter("station");
+                String payment = request.getParameter("payment"); String pickupTime = request.getParameter("pickupTime"); 
+                String paidStatus = request.getParameter("paidStatus"); 
+                int reserveQty = request.getParameter("qty") != null ? Integer.parseInt(request.getParameter("qty")) : 1;
+                int totalPrice = request.getParameter("price") != null ? Integer.parseInt(request.getParameter("price")) : 150;
+                
+                String col = "stock" + station;
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE inventory SET " + col + " = " + col + " - ? WHERE name = ? AND " + col + " >= ?")) {
+                    ps.setInt(1, reserveQty); ps.setString(2, itemName); ps.setInt(3, reserveQty);
+                    if (ps.executeUpdate() > 0) {
+                        try (PreparedStatement ips = conn.prepareStatement("INSERT INTO requests (id, from_station, to_station, item, qty, status, time, payment, pickupTime, paidStatus, price) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                            ips.setString(1, "RES-" + (int)(Math.random() * 9000 + 1000));
+                            ips.setString(2, "民眾"); ips.setString(3, station); ips.setString(4, itemName);
+                            ips.setInt(5, reserveQty); ips.setString(6, "待領取"); ips.setString(7, currentTimeStr);
+                            ips.setString(8, payment); ips.setString(9, pickupTime); ips.setString(10, paidStatus); ips.setInt(11, totalPrice);
+                            ips.executeUpdate();
+                        }
+                        jsonResponse = "{\"status\":\"success\"}";
+                    } else {
+                        jsonResponse = "{\"status\":\"error\", \"message\":\"庫存不足，無法保留您指定的數量！\"}";
+                    }
+                }
+            } 
+            else if ("completeReservation".equals(action)) {
+                String reqId = request.getParameter("reqId");
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE requests SET status = '已領藥結案', paidStatus = '已支付' WHERE id = ?")) {
+                    ps.setString(1, reqId); ps.executeUpdate(); jsonResponse = "{\"status\":\"success\"}";
+                }
+            }
+            else if ("cancelReservation".equals(action)) {
+                String reqId = request.getParameter("reqId");
+                String item = null, toStation = null; int qty = 0;
+                try (PreparedStatement qs = conn.prepareStatement("SELECT item, to_station, qty FROM requests WHERE id = ? AND status = '待領取'")) {
+                    qs.setString(1, reqId);
+                    try (ResultSet rs = qs.executeQuery()) {
+                        if (rs.next()) { item = rs.getString("item"); toStation = rs.getString("to_station"); qty = rs.getInt("qty"); }
+                    }
+                }
+                if (item != null) {
+                    try (PreparedStatement us = conn.prepareStatement("UPDATE requests SET status = '逾期註銷' WHERE id = ?")) {
+                        us.setString(1, reqId); us.executeUpdate();
+                    }
+                    String col = "stock" + toStation;
+                    try (PreparedStatement ps = conn.prepareStatement("UPDATE inventory SET " + col + " = " + col + " + ? WHERE name = ?")) {
+                        ps.setInt(1, qty); ps.setString(2, item); ps.executeUpdate();
+                    }
+                    jsonResponse = "{\"status\":\"success\"}";
+                }
+            }
+            else if ("addRequest".equals(action)) {
+                String from = request.getParameter("from"); String to = request.getParameter("to"); String item = request.getParameter("item");
+                int qty = Integer.parseInt(request.getParameter("qty") != null ? request.getParameter("qty") : "1");
+                String targetTime = request.getParameter("targetTime");
+                
+                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO requests (id, from_station, to_station, item, qty, status, time, targetTime) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    ps.setString(1, "REQ-" + (int)(Math.random() * 9000 + 1000));
+                    ps.setString(2, from); ps.setString(3, to); ps.setString(4, item); ps.setInt(5, qty);
+                    ps.setString(6, "待審核"); ps.setString(7, currentTimeStr); ps.setString(8, targetTime);
+                    ps.executeUpdate();
+                    jsonResponse = "{\"status\":\"success\"}";
+                }
+            }
+            else if ("approveRequest".equals(action)) {
+                String reqId = request.getParameter("reqId");
+                String item = null, fromStation = null, toStation = null; int qty = 0;
+                try (PreparedStatement qs = conn.prepareStatement("SELECT item, from_station, to_station, qty FROM requests WHERE id = ? AND status = '待審核'")) {
+                    qs.setString(1, reqId);
+                    try (ResultSet rs = qs.executeQuery()) {
+                        if (rs.next()) { item = rs.getString("item"); fromStation = rs.getString("from_station"); toStation = rs.getString("to_station"); qty = rs.getInt("qty"); }
+                    }
+                }
+                if (item != null) {
+                    conn.setAutoCommit(false);
+                    try {
+                        try (PreparedStatement us = conn.prepareStatement("UPDATE requests SET status = '已核准並出庫' WHERE id = ?")) {
+                            us.setString(1, reqId); us.executeUpdate();
+                        }
+                        String colFrom = "stock" + fromStation; // 請求方增加
+                        String colTo = "stock" + toStation; // 提供方扣除
+                        try (PreparedStatement ps = conn.prepareStatement("UPDATE inventory SET " + colTo + " = " + colTo + " - ?, " + colFrom + " = " + colFrom + " + ? WHERE name = ?")) {
+                            ps.setInt(1, qty); ps.setInt(2, qty); ps.setString(3, item); ps.executeUpdate();
+                        }
+                        conn.commit();
+                        jsonResponse = "{\"status\":\"success\"}";
+                    } catch (Exception ex) {
+                        conn.rollback(); throw ex;
+                    } finally {
+                        conn.setAutoCommit(true);
+                    }
+                }
+            }
+            else if ("rejectRequest".equals(action)) {
+                String reqId = request.getParameter("reqId");
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE requests SET status = '已拒絕' WHERE id = ?")) {
+                    ps.setString(1, reqId); ps.executeUpdate(); jsonResponse = "{\"status\":\"success\"}";
+                }
+            }
+            else if ("updateReqStatus".equals(action)) {
+                String reqId = request.getParameter("reqId"); String newStatus = request.getParameter("newStatus");
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE requests SET status = ? WHERE id = ?")) {
+                    ps.setString(1, newStatus); ps.setString(2, reqId); ps.executeUpdate(); jsonResponse = "{\"status\":\"success\"}";
+                }
+            }
+            else if ("scheduleDeparture".equals(action)) {
+                String reqId = request.getParameter("reqId"); String dTime = request.getParameter("dispatchTime");
+                try (PreparedStatement ps = conn.prepareStatement("UPDATE requests SET status = '配送中', dispatchTime = ? WHERE id = ?")) {
+                    ps.setString(1, dTime); ps.setString(2, reqId); ps.executeUpdate(); jsonResponse = "{\"status\":\"success\"}";
                 }
             }
         }
-        else if ("rejectRequest".equals(action)) {
-            String reqId = request.getParameter("reqId");
-            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "已拒絕"); jsonResponse = "{\"status\":\"success\"}"; break; } }
-        }
-        else if ("updateReqStatus".equals(action)) {
-            String reqId = request.getParameter("reqId"); String newStatus = request.getParameter("newStatus");
-            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", newStatus); jsonResponse = "{\"status\":\"success\"}"; break; } }
-        }
-        else if ("scheduleDeparture".equals(action)) {
-            String reqId = request.getParameter("reqId"); String dTime = request.getParameter("dispatchTime");
-            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "配送中"); r.put("dispatchTime", dTime); jsonResponse = "{\"status\":\"success\"}"; break; } }
-        }
-    } catch(Exception e) {}
+    } catch(Exception e) {
+        jsonResponse = "{\"status\":\"error\", \"message\":\"" + e.getMessage() + "\"}";
+    }
     out.print(jsonResponse); out.flush();
-%>
-
-<%! 
-    private Map<String, Object> createMed(String id, String n, int a, int b, int c, int p, boolean rx) {
-        Map<String, Object> m = new HashMap<>(); m.put("id", id); m.put("name", n); m.put("stockA", a); m.put("stockB", b); m.put("stockC", c); m.put("price", p); m.put("rxOnly", rx); return m;
-    }
-    private String buildInventoryJson(List<Map<String, Object>> list) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i=0; i<list.size(); i++) {
-            Map<String, Object> m = list.get(i);
-            sb.append(String.format("{\"id\":\"%s\",\"name\":\"%s\",\"stockA\":%d,\"stockB\":%d,\"stockC\":%d,\"price\":%d,\"rxOnly\":%b}", m.get("id"), m.get("name"), m.get("stockA"), m.get("stockB"), m.get("stockC"), m.get("price"), m.get("rxOnly")));
-            if(i < list.size()-1) sb.append(",");
-        } return sb.append("]").toString();
-    }
-    private String buildRequestsJson(List<Map<String, Object>> list) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i=0; i<list.size(); i++) {
-            Map<String, Object> m = list.get(i);
-            String pay = m.get("payment") != null ? (String)m.get("payment") : ""; 
-            String pTime = m.get("pickupTime") != null ? (String)m.get("pickupTime") : ""; 
-            String pStat = m.get("paidStatus") != null ? (String)m.get("paidStatus") : "未支付"; 
-            int price = m.get("price") != null ? (Integer)m.get("price") : 0;
-            String tTime = m.get("targetTime") != null ? (String)m.get("targetTime") : "";
-            String dTime = m.get("dispatchTime") != null ? (String)m.get("dispatchTime") : "";
-
-            sb.append(String.format("{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"item\":\"%s\",\"qty\":%d,\"status\":\"%s\",\"time\":\"%s\",\"payment\":\"%s\",\"pickupTime\":\"%s\",\"paidStatus\":\"%s\",\"price\":%d,\"targetTime\":\"%s\",\"dispatchTime\":\"%s\"}", 
-            m.get("id"), m.get("from"), m.get("to"), m.get("item"), m.get("qty"), m.get("status"), m.get("time"), pay, pTime, pStat, price, tTime, dTime));
-            if(i < list.size()-1) sb.append(",");
-        } return sb.append("]").toString();
-    }
 %>
