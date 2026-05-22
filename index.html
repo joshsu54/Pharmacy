@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>偏鄉智慧藥局 - 雙向調撥與永續金流平台 (PoC)</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="style_final.css?v=14">
+</head>
+<body>
+
+    <div id="login-screen">
+        <div class="login-box">
+            <div class="login-logo"><i class="fa-solid fa-notes-medical"></i> SmartPharma</div>
+            <h2 style="margin-bottom: 5px; color: var(--text-dark);">偏鄉智慧藥局共享系統</h2>
+            <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">請輸入系統核發憑證進行安全登入</p>
+            <div class="login-form">
+                <input type="text" id="loginUser" class="login-input" placeholder="使用者帳號 (例如: wang)">
+                <input type="password" id="loginPwd" class="login-input" placeholder="密碼">
+                <button class="btn btn-primary" style="padding: 12px; font-size: 1.1rem; justify-content: center; font-weight: bold;" onclick="doLogin()">安全身分驗證</button>
+            </div>
+            <div class="login-hint">
+                <strong><i class="fa-solid fa-key"></i> 測試帳號 (密碼皆為 123)：</strong><br>
+                👤 民眾買家慢箋戶：<code>wang</code><br>
+                🏥 復興區衛生所 (A站)：<code>fuxing</code><br>
+                🏥 三民社區藥局 (B站)：<code>sanmin</code><br>
+                🏥 巴陵醫療站 (C站)：<code>baling</code><br>
+                🛡️ 衛生局管理員：<code>admin</code><br>
+                🚚 物流車隊司機：<code>driver</code>
+            </div>
+        </div>
+    </div>
+
+    <aside class="sidebar">
+        <div class="sidebar-header"><i class="fa-solid fa-notes-medical"></i> SmartPharma</div>
+        <ul class="nav-list">
+            <li class="nav-item role-buyer" onclick="switchPage('buyer-dash', '民眾領藥首頁')"><i class="fa-solid fa-house-user"></i> 民眾領藥首頁</li>
+            <li class="nav-item role-pharmacist" onclick="switchPage('pharm-dash', '藥局營運總覽')"><i class="fa-solid fa-store"></i> 藥局營運總覽</li>
+            <li class="nav-item role-pharmacist" onclick="switchPage('transfer-inbox', '調撥審核中心')">
+                <i class="fa-solid fa-envelope-open-text"></i> 調撥審核中心 <span id="inbox-badge" class="nav-badge">0</span>
+            </li>
+            <li class="nav-item role-admin" onclick="switchPage('admin-dash', '衛生局決策儀表板')"><i class="fa-solid fa-chart-line"></i> 決策儀表板</li>
+            <li class="nav-item role-driver" onclick="switchPage('driver-dash', '物流車隊任務中心')"><i class="fa-solid fa-truck-fast"></i> 車隊任務中心</li>
+            <li class="nav-item role-buyer role-pharmacist role-admin" onclick="switchPage('inventory', '跨店即時庫存查詢')"><i class="fa-solid fa-boxes-stacked"></i> 跨店庫存與動態查詢</li>
+        </ul>
+        <div class="sidebar-footer">中原資管 第四組專案</div>
+    </aside>
+
+    <main class="main-wrapper">
+        <header>
+            <div class="page-title" id="header-title">載入中...</div>
+            <div class="user-profile">
+                <div style="text-align: right;">
+                    <div class="user-name" id="display-name">載入中</div>
+                    <div class="user-role" id="display-role">載入中</div>
+                </div>
+                <button class="btn" style="background:#e74c3c; color:white; padding: 6px 12px; font-size:0.8rem; font-weight: bold;" onclick="logout()"><i class="fa-solid fa-right-from-bracket"></i> 安全登出</button>
+            </div>
+        </header>
+
+        <div class="content-container">
+            <div id="buyer-dash" class="page-content">
+                <div class="card" style="border-top: 4px solid #3498db;">
+                    <div class="card-title">您好，王大明 先生！</div>
+                    <p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 15px;">系統已與**健保署雲端藥歷**連線。確認下方推薦藥局後，可進行線上預約付款。**標示 [Rx] 之處方藥系統將會自動驗證您的電子處方箋。**</p>
+                    <button class="btn btn-info" style="font-size: 1.1rem; padding: 12px 20px; width: 100%; box-shadow: 0 4px 10px rgba(52, 152, 219, 0.3);" onclick="switchPage('inventory', '跨店即時庫存查詢')">
+                        <i class="fa-solid fa-pills fa-bounce"></i> 點擊這裡：前往藥品庫存清單進行預約
+                    </button>
+                </div>
+                
+                <div class="card" style="border-top: 4px solid #9b59b6;">
+                    <div class="card-title"><i class="fa-solid fa-receipt" style="color:#9b59b6;"></i> 您的專屬慢箋預約與付款明細看板</div>
+                    <table id="buyerOrderTable"><thead><tr><th>預約單號</th><th>預約取藥藥局</th><th>藥品品項 (數量)</th><th>預定領藥時間</th><th>應付金額</th><th>支付狀態</th></tr></thead><tbody></tbody></table>
+                </div>
+
+                <div class="card" style="border-top: 4px solid #e67e22;">
+                    <div class="card-title"><i class="fa-solid fa-map-location-dot" style="color:#e67e22;"></i> 智慧邊緣運算 - 離您最近的據點推薦</div>
+                    <div style="display:flex; gap:12px; margin-bottom: 18px; flex-wrap: wrap; align-items: center;">
+                        <button class="btn btn-primary" style="background:#e67e22;" onclick="processRealGPS()"><i class="fa-solid fa-crosshairs"></i> 真實 GPS 定位</button>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <span style="font-size: 0.85rem; font-weight: bold;"><i class="fa-solid fa-desktop"></i> 台上簡報模擬：</span>
+                            <select id="mockLocationSelect" class="login-input" style="padding:6px 12px; font-size:0.85rem;" onchange="processMockLocation(this.value)">
+                                <option value="">-- 請選取山區情境位置 --</option>
+                                <option value="jiaobanshan">角板山形象商圈 (近 復興衛生所)</option>
+                                <option value="sanminV">三民老教堂 (近 三民藥局)</option>
+                                <option value="lalashan">拉拉山神木區 (近 巴陵醫療站)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="locationResultContainer" style="background:#f8f9fa; padding:18px; border-radius:8px; border-left:5px solid #bdc3c7; display:none;">
+                        <h4 style="margin-bottom: 10px; color: var(--primary-color)" id="recommendationHeader"></h4>
+                        <ul id="distanceList" style="list-style: none; padding: 0; display: flex; flex-direction: column; gap: 8px;"></ul>
+                    </div>
+                </div>
+            </div>
+
+            <div id="pharm-dash" class="page-content">
+                <div class="stats-grid">
+                    <div class="stat-card danger"><div class="stat-title">告急品項 (庫存&lt;10)</div><div class="stat-number" id="dash-urgent-count" style="color: var(--danger-color);">0</div></div>
+                    <div class="stat-card warning"><div class="stat-title">待處理同業調撥</div><div class="stat-number" id="dash-todo-count" style="color: var(--warning-color);">0</div></div>
+                    <div class="stat-card success"><div class="stat-title">待配藥民眾預約</div><div class="stat-number" id="dash-res-count" style="color: var(--secondary-color);">0</div></div>
+                    <div class="stat-card danger" style="border-left-color: #9b59b6;"><div class="stat-title">即期品預警 (&lt;30天)</div><div class="stat-number" id="dash-expiry-count" style="color: #9b59b6;">0</div></div>
+                </div>
+
+                <div class="card" style="border-top: 4px solid #8e44ad; background-color: #fcf9ff;">
+                    <div class="card-title" style="color:#8e44ad;"><i class="fa-solid fa-hospital-user"></i> HIS 醫療資訊系統聯網：未來 14 天需補量預測</div>
+                    <p style="font-size:0.92rem; line-height:1.5; color:#555; margin-bottom: 15px;">已成功透過 FHIR 協定與 <b style="color:var(--primary-color);">林口長庚醫院、聖保祿醫院</b> 連線。系統已自動將其計入補貨建議清單：</p>
+                    <table style="background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.05);">
+                        <thead><tr><th>處方箋開立醫院</th><th>預計領藥高發品項 (Rx)</th><th>演算法建議提前補貨量</th></tr></thead>
+                        <tbody>
+                            <tr><td><span class="badge" style="background:#e8f4f8;color:#2980b9;">林口長庚</span></td><td><b>脈優錠 (高血壓用藥)</b></td><td style="color:var(--danger-color); font-weight:bold;">+ 25 盒</td></tr>
+                            <tr><td><span class="badge" style="background:#fef5e7;color:#d35400;">聖保祿醫院</span></td><td><b>降血糖藥 (Metformin)</b></td><td style="color:var(--danger-color); font-weight:bold;">+ 18 盒</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="card" style="border-top: 4px solid #3498db;" id="aiAdjustmentCard">
+                    <div class="card-title" style="color:#2980b9;"><i class="fa-solid fa-robot"></i> AI 庫存動態防缺藥排程</div>
+                    <p style="font-size:0.92rem; line-height:1.5; color:#555;" id="aiAdjustmentText">目前尚無居民跨週預約，庫存儲備係數維持標準水位 (1.0)。</p>
+                </div>
+
+                <div class="card" style="border-top: 4px solid var(--primary-color);">
+                    <div class="card-title"><i class="fa-solid fa-clipboard-user" style="color:var(--primary-color);"></i> 本站領藥居民預約控制清冊</div>
+                    <table id="reservationTable"><thead><tr><th>領藥預定時間</th><th>預約居民</th><th>藥品名稱 (數量)</th><th>總應收金額</th><th>支付狀態</th><th>結案與維護決策</th></tr></thead><tbody></tbody></table>
+                </div>
+
+                <div class="card" style="border-top: 4px solid #9b59b6;">
+                    <div class="card-title"><i class="fa-solid fa-clock-rotate-left" style="color:#9b59b6;"></i> 即將過期藥品預警清單</div>
+                    <p style="font-size:0.92rem; color:#555; margin-bottom: 10px;">系統偵測到以下藥品即將於 30 天內過期，建議優先發起調撥或特價處理，以降低報廢率。</p>
+                    <table id="expiringTable"><thead><tr><th>藥品批號</th><th>藥品名稱</th><th>有效期限</th><th>剩餘天數</th><th>目前庫存量</th><th>建議行動</th></tr></thead><tbody></tbody></table>
+                </div>
+            </div>
+
+            <div id="admin-dash" class="page-content">
+                <div class="card" style="border-top: 4px solid var(--primary-color);">
+                    <div class="card-title" style="margin-bottom: 5px;">桃園市衛生局 - 復興與大溪區公衛永續指標</div>
+                    <p style="color: var(--text-muted); font-size: 0.9rem; margin-bottom: 20px;">資料來源：衛福部疾管署 NIDSS、健保署 Health17 藥品主檔、交通部中央氣象署 CWA</p>
+                    
+                    <!-- CWA 天氣災防預警區塊 -->
+                    <div class="weather-alert" style="background: #fff3cd; border-left: 5px solid #ffc107; padding: 15px; margin-bottom: 25px; border-radius: 4px; display: flex; align-items: flex-start; gap: 15px;">
+                        <div style="font-size: 2rem;">⛈️</div>
+                        <div>
+                            <h4 style="margin: 0 0 5px 0; color: #d35400; font-size: 1.1rem;">⚠️ CWA 氣象災防即時預警：桃園市復興區 大雨特報</h4>
+                            <p style="margin: 0; font-size: 0.95rem; color: #555; line-height: 1.5;">
+                                預估降雨機率 <strong>90%</strong>，山區聯外道路中斷風險高。<br>
+                                <span style="color: #c0392b; font-weight: bold;">[AI 決策作動]</span> 系統已自動將高義巡迴點與復興衛生所之 <strong>安全庫存天數由 7 天調升至 14 天</strong>，並已提前觸發胰島素等慢箋用藥之防呆調撥指令。
+                            </p>
+                        </div>
+                    </div>
+                    
+                    <div class="stats-grid" style="margin-bottom: 30px;">
+                        <div class="stat-card success"><div class="stat-title">今年平均報廢率</div><div class="stat-number" style="color: var(--secondary-color);">5.4% <span style="font-size: 1rem; color: #7f8c8d;">▼ (去年同期 10.2%)</span></div></div>
+                        <div class="stat-card danger"><div class="stat-title">近30日缺藥次數</div><div class="stat-number" style="color: var(--danger-color);">12 次 <span style="font-size: 1rem; color: #7f8c8d;">▼ (較上月 -35%)</span></div></div>
+                        <div class="stat-card warning"><div class="stat-title">成功調度救援次數</div><div class="stat-number" style="color: var(--warning-color);">148 次</div></div>
+                    </div>
+
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                        <div style="background: #fff; padding: 15px; border: 1px solid #eee; border-radius: 8px;">
+                            <h4 style="text-align: center; color: var(--primary-color); margin-bottom: 10px;">報廢率比較 (今年 vs 去年)</h4>
+                            <div style="position: relative; height: 250px; width: 100%;">
+                                <canvas id="scrapRateChart"></canvas>
+                            </div>
+                        </div>
+                        <div style="background: #fff; padding: 15px; border: 1px solid #eee; border-radius: 8px;">
+                            <h4 style="text-align: center; color: var(--primary-color); margin-bottom: 10px;">NIDSS 傳染病與用藥關聯趨勢</h4>
+                            <div style="position: relative; height: 250px; width: 100%;">
+                                <canvas id="seasonalChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="driver-dash" class="page-content">
+                <div class="card" style="border-top: 4px solid #e67e22; max-width: 480px; margin: 0 auto;">
+                    <div class="card-title" style="text-align:center;"><i class="fa-solid fa-truck-fast" style="color:#e67e22;"></i> 聯合車隊 - 任務看板</div>
+                    <p style="text-align:center; color:#7f8c8d; font-size:0.9rem; margin-bottom: 20px;">司機編號：T-809 (負責復興-大溪專線)</p>
+                    
+                    <div id="driverTaskList" style="display:flex; flex-direction:column; gap:15px;">
+                        <!-- 任務清單會由 JS 產生 -->
+                    </div>
+                </div>
+            </div>
+
+            <div id="inventory" class="page-content">
+                <div class="card">
+                    <div class="card-title">桃園復興區物聯網即時雲端共享庫存</div>
+                    <div class="search-bar"><input type="text" id="searchInput" class="search-input" placeholder="輸入藥品關鍵字搜尋..." onkeyup="filterTable()"></div>
+                    <table id="inventoryTable">
+                        <thead id="inventoryThead"></thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="transfer-inbox" class="page-content">
+                <div class="card" style="border-top: 4px solid var(--secondary-color);"><div class="card-title"><i class="fa-solid fa-download" style="color:var(--secondary-color);"></i> 收到的調撥請求</div><table id="inboxTable"><thead><tr><th>申請時間</th><th>求助來源</th><th>品項</th><th>數量</th><th>狀態</th><th>審查核決</th></tr></thead><tbody></tbody></table></div>
+                <div class="card" style="border-top: 4px solid var(--warning-color);"><div class="card-title"><i class="fa-solid fa-upload" style="color:var(--warning-color);"></i> 發出的申請追蹤</div><table id="outboxTable"><thead><tr><th>申請時間</th><th>支援對象</th><th>品項</th><th>數量</th><th>狀態</th></tr></thead><tbody></tbody></table></div>
+            </div>
+        </div>
+    </main>
+
+    <div id="nhiModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:10006; align-items:center; justify-content:center;">
+        <div class="payment-box" style="text-align:center; padding:40px; border-top: 5px solid #27ae60;">
+            <i class="fa-solid fa-cloud-arrow-down fa-bounce" style="font-size: 3rem; color: #27ae60; margin-bottom: 20px;"></i>
+            <h3 style="color:var(--primary-color);">健保署雲端藥歷連線中</h3>
+            <p style="color:var(--text-muted); margin-top:10px; font-size:0.95rem;">此為 <b>[Rx] 處方專用藥</b>，系統正在拉取您的電子處方箋，請稍候...</p>
+            <div style="margin-top:20px; width:100%; background:#eee; height:8px; border-radius:4px; overflow:hidden;">
+                <div id="nhiProgressBar" style="width:0%; height:100%; background:var(--secondary-color); transition: width 1.5s ease;"></div>
+            </div>
+            <p id="nhiSuccessMsg" style="color:var(--secondary-color); font-weight:bold; margin-top:15px; display:none;"><i class="fa-solid fa-check"></i> 處方箋驗證成功！允許調劑。</p>
+        </div>
+    </div>
+
+    <div id="transferModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.65); z-index:10005; align-items:center; justify-content:center; backdrop-filter:blur(4px);">
+        <div class="payment-box" style="border-top: 5px solid var(--primary-color);">
+            <h3 style="margin-bottom:12px; color:var(--primary-color); border-bottom:2px solid var(--bg-color); padding-bottom:10px;"><i class="fa-solid fa-truck-ramp-box"></i> 發起跨店調撥申請</h3>
+            <p style="margin-bottom:15px; font-weight:bold; color:var(--danger-color);">申請品項：<span id="transferItemName"></span></p>
+            
+            <div style="margin-bottom: 15px;">
+                <label style="font-size: 0.85rem; font-weight: bold; color: var(--primary-color); display:block; margin-bottom:5px;"><i class="fa-solid fa-boxes-stacked"></i> 申請數量 (盒)：</label>
+                <input type="number" id="transferQtyInput" class="login-input" style="width:100%; padding:10px; font-weight:bold;" value="5" min="1">
+            </div>
+
+            <div style="margin-bottom: 15px;">
+                <label style="font-size: 0.85rem; font-weight: bold; color: var(--primary-color); display:block; margin-bottom:5px;"><i class="fa-solid fa-store"></i> 選擇請求支援的藥局：</label>
+                <div id="transferTargetOptions">
+                    </div>
+            </div>
+
+            <div style="margin-top:25px; display:flex; justify-content:space-between;">
+                <button class="btn" style="background:#bdc3c7; color:white;" onclick="closeTransferModal()">取消</button>
+                <button class="btn btn-primary" onclick="submitTransferRequest()">確認送出申請單</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="paymentModal">
+        <div class="payment-box">
+            <h3 style="margin-bottom:12px; color:var(--primary-color); border-bottom:2px solid var(--bg-color); padding-bottom:10px;"><i class="fa-solid fa-cart-shopping"></i> 填寫預約數量與金流</h3>
+            <p style="margin-bottom:10px; font-weight:bold; color:var(--text-dark); font-size:1.05rem;">品項：<span id="payItemName" style="color:var(--primary-color);"></span></p>
+            <p style="margin-bottom:15px; font-weight:bold; color:var(--text-muted); font-size:0.9rem;">單價：$<span id="payItemUnitPrice"></span></p>
+            <div style="margin-bottom: 15px; display:flex; gap:15px;">
+                <div style="flex:1;">
+                    <label style="font-size: 0.85rem; font-weight: bold; color: var(--primary-color); display:block; margin-bottom:5px;"><i class="fa-solid fa-boxes-stacked"></i> 數量：</label>
+                    <input type="number" id="reserveQtyInput" class="login-input" style="width:100%; padding:10px; font-weight:bold;" value="1" min="1" onchange="updateTotalPrice()" onkeyup="updateTotalPrice()">
+                </div>
+                <div style="flex:2;">
+                    <label style="font-size: 0.85rem; font-weight: bold; color: var(--primary-color); display:block; margin-bottom:5px;"><i class="fa-regular fa-clock"></i> 領藥時間：</label>
+                    <input type="datetime-local" id="pickupTimeInput" class="login-input" style="width:100%; padding:10px;">
+                </div>
+            </div>
+            <div style="background:#f4fbf7; padding:15px; border-radius:8px; margin-bottom:15px; border-left:4px solid var(--secondary-color); text-align:right;">
+                <span style="font-size:0.9rem; font-weight:bold; color:var(--text-muted);">結帳總金額：</span>
+                <span style="font-size:1.4rem; font-weight:bold; color:var(--danger-color);">$ <span id="payItemTotalPrice"></span></span>
+            </div>
+            <label class="payment-method"><input type="radio" name="payMethod" value="現場付現" checked><i class="fa-solid fa-money-bill-wave" style="color:#2ecc71;"></i> 到店現場付現</label>
+            <label class="payment-method"><input type="radio" name="payMethod" value="信用卡線上刷卡"><i class="fa-regular fa-credit-card" style="color:#3498db;"></i> 信用卡線上刷卡</label>
+            <div style="margin-top:25px; display:flex; justify-content:space-between;">
+                <button class="btn" style="background:#bdc3c7; color:white;" onclick="closePaymentModal()">取消</button>
+                <button class="btn btn-success" onclick="processPaymentBranch()">確認並前往下一步</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="creditCardModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:10006; align-items:center; justify-content:center; backdrop-filter:blur(4px);">
+        <div class="payment-box" style="border-top: 5px solid #3498db;">
+            <h3 style="margin-bottom:15px; color:#2c3e50;"><i class="fa-solid fa-shield-halved"></i> 安全加密金流網關</h3>
+            <div class="login-form">
+                <input type="text" class="login-input" placeholder="💳 16碼信用卡號 (**** **** **** ****)" maxlength="19">
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <input type="text" class="login-input" placeholder="MM / YY (效期)">
+                    <input type="password" class="login-input" placeholder="🔒 CVV 安全碼" maxlength="3">
+                </div>
+                <input type="text" class="login-input" placeholder="持卡人英中文姓名">
+            </div>
+            <div style="margin-top:25px; display:flex; justify-content:space-between;">
+                <button class="btn" style="background:#bdc3c7; color:white;" onclick="closeCreditCardModal()">返回修改</button>
+                <button class="btn btn-info" onclick="simulateCardAuthorization()"><i class="fa-solid fa-lock"></i> 安全授權支付</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="successModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:10007; align-items:center; justify-content:center;">
+        <div class="payment-box" style="text-align:center; padding:40px;">
+            <div class="success-checkmark"><div class="check-icon"><span class="icon-line line-tip"></span><span class="icon-line line-long"></span><div class="icon-circle"></div><div class="icon-fix"></div></div></div>
+            <h2 style="color:var(--secondary-color); margin-top:20px;">授權驗證成功</h2>
+        </div>
+    </div>
+
+    <div id="logModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5); z-index:10001; align-items:center; justify-content:center;">
+        <div style="background:#fff; padding:25px; border-radius:10px; width:540px; max-width:90%; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
+            <h3 style="margin-bottom:15px; color:var(--primary-color); border-bottom:2px solid var(--bg-color); padding-bottom:10px;"><i class="fa-solid fa-clock-rotate-left"></i> 桃園市衛生局 - 藥品流動路徑審計</h3>
+            <div style="font-weight:bold; margin-bottom:12px; color:var(--secondary-color);" id="logItemName"></div>
+            <ul id="logList" style="list-style:none; padding:0; margin-bottom:20px; max-height:220px; overflow-y:auto;"></ul>
+            <div style="text-align:right;"><button class="btn btn-primary" onclick="document.getElementById('logModal').style.display='none'">關閉追蹤</button></div>
+        </div>
+    </div>
+
+    <script src="script.js?v=14"></script>
+</body>
+</html>
