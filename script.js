@@ -228,6 +228,8 @@ function closeTransferModal() {
 async function submitTransferRequest() {
     let targetStation = document.querySelector('input[name="transferTarget"]:checked').value;
     let qty = parseInt(document.getElementById('transferQtyInput').value) || 1;
+    let targetTime = document.getElementById('transferTargetTime').value;
+    let timeStr = targetTime ? targetTime.replace('T', ' ') : '無指定';
     closeTransferModal();
 
     try {
@@ -241,7 +243,7 @@ async function submitTransferRequest() {
         showToast(`成功向站點 ${targetStation} 發出調撥申請單！`, 'success');
         fetchSystemData();
     } catch(e) {
-        dbRequests.push({id:"REQ-"+(dbRequests.length+1), from:currentStation, to:targetStation, item:tempTransferData.item, qty:qty, status:"待審核", time:getCurrentTime()});
+        dbRequests.push({id:"REQ-"+(dbRequests.length+1), from:currentStation, to:targetStation, item:tempTransferData.item, qty:qty, status:"待審核", time:getCurrentTime(), targetTime: timeStr});
         localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests));
         showToast(`[離線防護] 調撥單建立成功！`, 'success');
         updateSystemState();
@@ -419,10 +421,41 @@ function renderDriverTasks() {
         let card = document.createElement('div'); card.style = "background: #fff; border: 1px solid #e0e6ed; border-left: 5px solid #3498db; padding: 15px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);";
         let fromName = req.from === 'A' ? '復興區衛生所' : (req.from === 'B' ? '三民社區藥局' : (req.from === 'C' ? '巴陵醫療站' : '站點 ' + req.from));
         let toName = req.to === 'A' ? '復興區衛生所' : (req.to === 'B' ? '三民社區藥局' : (req.to === 'C' ? '巴陵醫療站' : '站點 ' + req.to));
-        let actionHtml = req.status === '已核准並出庫' ? `<button class="btn btn-info" style="width:100%; margin-top:10px;" onclick="apiUpdateReqStatus('${req.id}', '配送中')"><i class="fa-solid fa-box-open"></i> 確認取件</button>` : `<button class="btn btn-success" style="width:100%; margin-top:10px;" onclick="apiUpdateReqStatus('${req.id}', '已送達點交')"><i class="fa-solid fa-map-location-dot"></i> 確認送達終點站</button>`;
-        card.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="font-weight:bold; color:var(--primary-color);">${req.item} (x${req.qty} 盒)</span><span class="badge ${req.status === '配送中' ? 'badge-warning' : ''}" style="${req.status !== '配送中' ? 'background:#3498db;color:white;' : ''}">${req.status}</span></div><div style="font-size:0.9rem; color:#555; margin-bottom: 5px;"><i class="fa-solid fa-location-arrow" style="color:#bdc3c7;"></i> 起點：<b>${fromName}</b></div><div style="font-size:0.9rem; color:#555;"><i class="fa-solid fa-flag-checkered" style="color:#bdc3c7;"></i> 終點：<b>${toName}</b></div>${actionHtml}`;
+        
+        let targetTimeHtml = req.targetTime && req.targetTime !== '無指定' 
+            ? `<div style="font-size:0.9rem; color:#d35400; margin-bottom:5px; font-weight:bold;"><i class="fa-solid fa-clock"></i> 藥師期望到貨：${req.targetTime}</div>` 
+            : `<div style="font-size:0.9rem; color:#7f8c8d; margin-bottom:5px;"><i class="fa-solid fa-clock"></i> 期望到貨：無指定 (依司機排程)</div>`;
+
+        let actionHtml = '';
+        if (req.status === '已核准並出庫') {
+            actionHtml = `
+                <div style="background:#f8f9fa; padding:10px; border-radius:6px; margin-top:10px;">
+                    <label style="font-size:0.8rem; font-weight:bold; color:var(--primary-color); display:block; margin-bottom:5px;">設定預計出發時間：</label>
+                    <input type="datetime-local" id="dispatchTime_${req.id}" class="login-input" style="width:100%; padding:8px; font-size:0.9rem; margin-bottom:8px;">
+                    <button class="btn btn-info" style="width:100%;" onclick="apiScheduleDeparture('${req.id}')"><i class="fa-solid fa-calendar-check"></i> 確定排程並接單</button>
+                </div>
+            `;
+        } else if (req.status === '配送中') {
+            let dispatchTimeText = req.dispatchTime ? `(預計 ${req.dispatchTime} 出發)` : '';
+            actionHtml = `<button class="btn btn-success" style="width:100%; margin-top:10px;" onclick="apiUpdateReqStatus('${req.id}', '已送達點交')"><i class="fa-solid fa-map-location-dot"></i> 確認送達終點站 <br><small>${dispatchTimeText}</small></button>`;
+        }
+
+        card.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span style="font-weight:bold; color:var(--primary-color);">${req.item} (x${req.qty} 盒)</span><span class="badge ${req.status === '配送中' ? 'badge-warning' : ''}" style="${req.status !== '配送中' ? 'background:#3498db;color:white;' : ''}">${req.status}</span></div>${targetTimeHtml}<div style="font-size:0.9rem; color:#555; margin-bottom: 5px;"><i class="fa-solid fa-location-arrow" style="color:#bdc3c7;"></i> 起點：<b>${fromName}</b></div><div style="font-size:0.9rem; color:#555;"><i class="fa-solid fa-flag-checkered" style="color:#bdc3c7;"></i> 終點：<b>${toName}</b></div>${actionHtml}`;
         container.appendChild(card);
     });
+}
+
+function apiScheduleDeparture(reqId) {
+    let timeInput = document.getElementById('dispatchTime_' + reqId);
+    let dispatchTime = timeInput && timeInput.value ? timeInput.value.replace('T', ' ') : '立即出發';
+    let r = dbRequests.find(req => req.id === reqId);
+    if(r) {
+        r.status = '配送中';
+        r.dispatchTime = dispatchTime;
+        localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests));
+        showToast(`已設定出發排程！預計：${dispatchTime}`, 'success');
+        updateSystemState();
+    }
 }
 
 async function apiUpdateReqStatus(reqId, newStatus) {
