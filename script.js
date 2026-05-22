@@ -239,6 +239,7 @@ async function submitTransferRequest() {
         fd.append('to', targetStation);
         fd.append('item', tempTransferData.item);
         fd.append('qty', qty);
+        fd.append('targetTime', timeStr);
         await fetch('api.jsp', { method: 'POST', body: fd });
         showToast(`成功向站點 ${targetStation} 發出調撥申請單！`, 'success');
         fetchSystemData();
@@ -445,21 +446,30 @@ function renderDriverTasks() {
     });
 }
 
-function apiScheduleDeparture(reqId) {
+async function apiScheduleDeparture(reqId) {
     let timeInput = document.getElementById('dispatchTime_' + reqId);
     let dispatchTime = timeInput && timeInput.value ? timeInput.value.replace('T', ' ') : '立即出發';
-    let r = dbRequests.find(req => req.id === reqId);
-    if(r) {
-        r.status = '配送中';
-        r.dispatchTime = dispatchTime;
-        localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests));
+    
+    try {
+        let fd = new URLSearchParams(); fd.append('action', 'scheduleDeparture'); fd.append('reqId', reqId); fd.append('dispatchTime', dispatchTime);
+        await fetch('api.jsp', { method: 'POST', body: fd });
         showToast(`已設定出發排程！預計：${dispatchTime}`, 'success');
-        updateSystemState();
+        fetchSystemData();
+    } catch(e) {
+        let r = dbRequests.find(req => req.id === reqId);
+        if(r) { r.status = '配送中'; r.dispatchTime = dispatchTime; localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests)); showToast(`已設定出發排程！預計：${dispatchTime}`, 'success'); updateSystemState(); }
     }
 }
 
 async function apiUpdateReqStatus(reqId, newStatus) {
-    let r = dbRequests.find(req => req.id === reqId); if(r) { r.status = newStatus; localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests)); showToast(`任務狀態已更新為：${newStatus}`, 'success'); updateSystemState(); }
+    try {
+        let fd = new URLSearchParams(); fd.append('action', 'updateReqStatus'); fd.append('reqId', reqId); fd.append('newStatus', newStatus);
+        await fetch('api.jsp', { method: 'POST', body: fd });
+        showToast(`任務狀態已更新為：${newStatus}`, 'success');
+        fetchSystemData();
+    } catch(e) {
+        let r = dbRequests.find(req => req.id === reqId); if(r) { r.status = newStatus; localStorage.setItem('SmartPharma_Reqs', JSON.stringify(dbRequests)); showToast(`任務狀態已更新為：${newStatus}`, 'success'); updateSystemState(); }
+    }
 }
 
 let scrapChartInstance = null;

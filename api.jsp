@@ -72,23 +72,52 @@
             String reqId = request.getParameter("reqId");
             for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "已領藥結案"); r.put("paidStatus", "已支付"); jsonResponse = "{\"status\":\"success\"}"; break; } }
         }
-        else if ("cancelReservation".equals(action)) {
+        else if ("addRequest".equals(action)) {
+            String from = request.getParameter("from"); String to = request.getParameter("to"); String item = request.getParameter("item");
+            int qty = Integer.parseInt(request.getParameter("qty") != null ? request.getParameter("qty") : "1");
+            String targetTime = request.getParameter("targetTime");
+            
+            Map<String, Object> req = new HashMap<>();
+            req.put("id", "REQ-" + (int)(Math.random() * 9000 + 1000));
+            req.put("from", from); req.put("to", to); req.put("item", item); req.put("qty", qty);
+            req.put("status", "待審核"); req.put("time", currentTimeStr);
+            if(targetTime != null && !targetTime.isEmpty()) req.put("targetTime", targetTime);
+            
+            requests.add(req); jsonResponse = "{\"status\":\"success\"}";
+        }
+        else if ("approveRequest".equals(action)) {
             String reqId = request.getParameter("reqId");
             for (Map<String, Object> r : requests) {
-                if (r.get("id").equals(reqId) && "待領取".equals(r.get("status"))) {
-                    r.put("status", "逾期註銷"); String station = (String)r.get("to"); String item = (String)r.get("item");
-                    int qty = (Integer) r.get("qty"); // 🌟 把購買者原本選的數量加回去
+                if (r.get("id").equals(reqId)) {
+                    r.put("status", "已核准並出庫");
+                    String item = (String) r.get("item"); int qty = (Integer) r.get("qty");
+                    String from = (String) r.get("from"); String to = (String) r.get("to");
                     for (Map<String, Object> med : inventory) {
                         if (med.get("name").equals(item)) {
-                            if("A".equals(station)) med.put("stockA", (int)med.get("stockA") + qty);
-                            if("B".equals(station)) med.put("stockB", (int)med.get("stockB") + qty);
-                            if("C".equals(station)) med.put("stockC", (int)med.get("stockC") + qty);
+                            if("A".equals(to)) med.put("stockA", (int)med.get("stockA") - qty);
+                            if("B".equals(to)) med.put("stockB", (int)med.get("stockB") - qty);
+                            if("C".equals(to)) med.put("stockC", (int)med.get("stockC") - qty);
+                            if("A".equals(from)) med.put("stockA", (int)med.get("stockA") + qty);
+                            if("B".equals(from)) med.put("stockB", (int)med.get("stockB") + qty);
+                            if("C".equals(from)) med.put("stockC", (int)med.get("stockC") + qty);
                             break;
                         }
                     }
                     jsonResponse = "{\"status\":\"success\"}"; break;
                 }
             }
+        }
+        else if ("rejectRequest".equals(action)) {
+            String reqId = request.getParameter("reqId");
+            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "已拒絕"); jsonResponse = "{\"status\":\"success\"}"; break; } }
+        }
+        else if ("updateReqStatus".equals(action)) {
+            String reqId = request.getParameter("reqId"); String newStatus = request.getParameter("newStatus");
+            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", newStatus); jsonResponse = "{\"status\":\"success\"}"; break; } }
+        }
+        else if ("scheduleDeparture".equals(action)) {
+            String reqId = request.getParameter("reqId"); String dTime = request.getParameter("dispatchTime");
+            for (Map<String, Object> r : requests) { if (r.get("id").equals(reqId)) { r.put("status", "配送中"); r.put("dispatchTime", dTime); jsonResponse = "{\"status\":\"success\"}"; break; } }
         }
     } catch(Exception e) {}
     out.print(jsonResponse); out.flush();
@@ -110,8 +139,15 @@
         StringBuilder sb = new StringBuilder("[");
         for (int i=0; i<list.size(); i++) {
             Map<String, Object> m = list.get(i);
-            String pay = m.get("payment") != null ? (String)m.get("payment") : ""; String pTime = m.get("pickupTime") != null ? (String)m.get("pickupTime") : ""; String pStat = m.get("paidStatus") != null ? (String)m.get("paidStatus") : "未支付"; int price = m.get("price") != null ? (Integer)m.get("price") : 0;
-            sb.append(String.format("{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"item\":\"%s\",\"qty\":%d,\"status\":\"%s\",\"time\":\"%s\",\"payment\":\"%s\",\"pickupTime\":\"%s\",\"paidStatus\":\"%s\",\"price\":%d}", m.get("id"), m.get("from"), m.get("to"), m.get("item"), m.get("qty"), m.get("status"), m.get("time"), pay, pTime, pStat, price));
+            String pay = m.get("payment") != null ? (String)m.get("payment") : ""; 
+            String pTime = m.get("pickupTime") != null ? (String)m.get("pickupTime") : ""; 
+            String pStat = m.get("paidStatus") != null ? (String)m.get("paidStatus") : "未支付"; 
+            int price = m.get("price") != null ? (Integer)m.get("price") : 0;
+            String tTime = m.get("targetTime") != null ? (String)m.get("targetTime") : "";
+            String dTime = m.get("dispatchTime") != null ? (String)m.get("dispatchTime") : "";
+
+            sb.append(String.format("{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"item\":\"%s\",\"qty\":%d,\"status\":\"%s\",\"time\":\"%s\",\"payment\":\"%s\",\"pickupTime\":\"%s\",\"paidStatus\":\"%s\",\"price\":%d,\"targetTime\":\"%s\",\"dispatchTime\":\"%s\"}", 
+            m.get("id"), m.get("from"), m.get("to"), m.get("item"), m.get("qty"), m.get("status"), m.get("time"), pay, pTime, pStat, price, tTime, dTime));
             if(i < list.size()-1) sb.append(",");
         } return sb.append("]").toString();
     }
