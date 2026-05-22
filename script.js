@@ -258,7 +258,7 @@ function updateSystemState() {
     renderInventoryTable(); renderInboxTable(); renderReservationTable(); renderBuyerOrderTable();
     if (currentRole === 'pharmacist') renderExpiringTable();
     if (currentRole === 'driver') renderDriverTasks();
-    if (currentRole === 'admin') renderAdminCharts();
+    if (currentRole === 'admin') { renderAdminCharts(); renderAdminTransferTable(); }
     let myStockField = currentStation === 'A' ? 'stockA' : (currentStation === 'B' ? 'stockB' : 'stockC');
     let urgentCount = dbInventory.filter(item => item[myStockField] < 10).length;
     let todoCount = dbRequests.filter(req => req.to === currentStation && req.status === '待審核' && req.from !== '民眾').length;
@@ -294,11 +294,13 @@ function renderInventoryTable() {
     const tbody = document.querySelector('#inventoryTable tbody'); 
     if (!tbody || !thead) return; 
 
-    // 動態生成表頭：藥局只能看到自己的，衛生局(admin)和買家可以看到全部
+    // 動態生成表頭：藥局只能看到自己的，衛生局(admin)看到全部，買家只能看衛生所(A)
     let thHtml = `<tr><th>藥品官方名稱 / 分級</th><th>健保單價</th>`;
     if (currentRole === 'pharmacist') {
         let stationName = currentStation === 'A' ? '衛生所(A)' : (currentStation === 'B' ? '三民藥局(B)' : '巴陵站(C)');
         thHtml += `<th>${stationName}</th>`;
+    } else if (currentRole === 'buyer') {
+        thHtml += `<th>復興區衛生所(A)</th>`;
     } else {
         thHtml += `<th>衛生所(A)</th><th>三民藥局(B)</th><th>巴陵站(C)</th>`;
     }
@@ -312,8 +314,6 @@ function renderInventoryTable() {
         if (currentRole === 'buyer') {
             actionBtn = `<div style="display:flex; gap:5px;">
                 <button class="btn btn-info" style="font-size:0.72rem;padding:4px 6px;" onclick="triggerReservationFlow('${item.name}', 'A', ${item.rxOnly})">預約衛生所</button>
-                <button class="btn btn-info" style="font-size:0.72rem;padding:4px 6px;background:#2980b9;" onclick="triggerReservationFlow('${item.name}', 'B', ${item.rxOnly})">預約三民局</button>
-                <button class="btn btn-info" style="font-size:0.72rem;padding:4px 6px;background:#8e44ad;" onclick="triggerReservationFlow('${item.name}', 'C', ${item.rxOnly})">預約巴陵站</button>
             </div>`;
         } else if (currentRole === 'pharmacist') {
             let myStock = currentStation === 'A' ? item.stockA : (currentStation === 'B' ? item.stockB : item.stockC);
@@ -328,6 +328,8 @@ function renderInventoryTable() {
         if (currentRole === 'pharmacist') {
             let myStock = currentStation === 'A' ? item.stockA : (currentStation === 'B' ? item.stockB : item.stockC);
             stockCells = `<td style="${myStock<10?'color:red;font-weight:bold;':''}">${myStock} 盒</td>`;
+        } else if (currentRole === 'buyer') {
+            stockCells = `<td style="${item.stockA<10?'color:red;font-weight:bold;':''}">${item.stockA} 盒</td>`;
         } else {
             stockCells = `<td style="${item.stockA<10?'color:red;font-weight:bold;':''}">${item.stockA} 盒</td><td style="${item.stockB<10?'color:red;font-weight:bold;':''}">${item.stockB} 盒</td><td style="${item.stockC<10?'color:red;font-weight:bold;':''}">${item.stockC} 盒</td>`;
         }
@@ -369,15 +371,55 @@ function renderReservationTable() {
 function renderInboxTable() {
     const tbodyInbox = document.querySelector('#inboxTable tbody'); if (!tbodyInbox) return; tbodyInbox.innerHTML = '';
     const tbodyOutbox = document.querySelector('#outboxTable tbody'); if (!tbodyOutbox) return; tbodyOutbox.innerHTML = '';
+    
     let myInbox = dbRequests.filter(req => req.to === currentStation && req.from !== '民眾');
     myInbox.forEach(req => {
         let btns = req.status === '待審核' ? `<button class="btn btn-success" onclick="apiApproveRequest('${req.id}')"><i class="fa-solid fa-check"></i></button> <button class="btn" style="background:var(--danger-color);color:white;" onclick="apiRejectRequest('${req.id}')"><i class="fa-solid fa-xmark"></i></button>` : `<span style="font-weight:bold;color:var(--secondary-color);">${req.status}</span>`;
-        const tr = document.createElement('tr'); tr.innerHTML = `<td>${req.time}</td><td>站點 ${req.from}</td><td><strong>${req.item}</strong></td><td>${req.qty} 盒</td><td><span class="badge badge-warning">${req.status}</span></td><td>${btns}</td>`; tbodyInbox.appendChild(tr);
+        
+        let badgeStr = '';
+        if(req.status === '待審核') badgeStr = `<span class="badge badge-warning"><i class="fa-solid fa-spinner fa-spin"></i> ${req.status}</span>`;
+        else if(req.status === '已核准並出庫') badgeStr = `<span class="badge badge-info"><i class="fa-solid fa-box"></i> 準備出庫</span>`;
+        else if(req.status === '配送中') badgeStr = `<span class="badge badge-primary" style="background:#3498db;color:white;"><i class="fa-solid fa-truck"></i> 配送中 (預計 ${req.dispatchTime||'未知'})</span>`;
+        else if(req.status === '已送達點交') badgeStr = `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> 已送達點交</span>`;
+        else badgeStr = `<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> ${req.status}</span>`;
+
+        const tr = document.createElement('tr'); tr.innerHTML = `<td>${req.time}</td><td>站點 ${req.from}</td><td><strong>${req.item}</strong></td><td>${req.qty} 盒</td><td>${badgeStr}</td><td>${btns}</td>`; tbodyInbox.appendChild(tr);
     });
+    
     let myOutbox = dbRequests.filter(req => req.from === currentStation);
     myOutbox.forEach(req => {
-        let badgeStr = req.status === '待審核' ? `<span class="badge badge-warning"><i class="fa-solid fa-spinner fa-spin"></i> 遙控審核中</span>` : (req.status === '已核准並出庫' ? `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> 成功-配送中</span>` : `<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> 被退回</span>`);
+        let badgeStr = '';
+        if(req.status === '待審核') badgeStr = `<span class="badge badge-warning"><i class="fa-solid fa-spinner fa-spin"></i> 遙控審核中</span>`;
+        else if(req.status === '已核准並出庫') badgeStr = `<span class="badge badge-info"><i class="fa-solid fa-box"></i> 準備出庫</span>`;
+        else if(req.status === '配送中') badgeStr = `<span class="badge badge-primary" style="background:#3498db;color:white;"><i class="fa-solid fa-truck"></i> 配送中 (預計 ${req.dispatchTime||'未知'})</span>`;
+        else if(req.status === '已送達點交') badgeStr = `<span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> 已送達點交</span>`;
+        else badgeStr = `<span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> ${req.status}</span>`;
+        
         const tr = document.createElement('tr'); tr.innerHTML = `<td>${req.time}</td><td>站點 ${req.to}</td><td><strong>${req.item}</strong></td><td>${req.qty} 盒</td><td>${badgeStr}</td>`; tbodyOutbox.appendChild(tr);
+    });
+}
+
+function renderAdminTransferTable() {
+    const tbody = document.querySelector('#adminTransferTable tbody');
+    if (!tbody) return; tbody.innerHTML = '';
+    let transfers = dbRequests.filter(req => req.from !== '民眾');
+    if(transfers.length === 0) { tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#aaa;">目前無物流調撥紀錄。</td></tr>'; return; }
+    
+    transfers.forEach(req => {
+        let fromName = req.from === 'A' ? '衛生所(A)' : (req.from === 'B' ? '三民藥局(B)' : '巴陵站(C)');
+        let toName = req.to === 'A' ? '衛生所(A)' : (req.to === 'B' ? '三民藥局(B)' : '巴陵站(C)');
+        let timeInfo = `<div style="font-size:0.85rem; color:#7f8c8d;">期望到貨：${req.targetTime||'無指定'}</div>`;
+        if (req.dispatchTime) timeInfo += `<div style="font-size:0.85rem; color:#3498db;">司機出發：${req.dispatchTime}</div>`;
+        
+        let badgeStr = `<span class="badge badge-warning">${req.status}</span>`;
+        if(req.status === '配送中') badgeStr = `<span class="badge" style="background:#3498db;color:white;">配送中</span>`;
+        if(req.status === '已送達點交') badgeStr = `<span class="badge badge-success">已送達</span>`;
+        if(req.status === '已核准並出庫') badgeStr = `<span class="badge badge-info">準備出庫</span>`;
+        if(req.status === '已拒絕') badgeStr = `<span class="badge badge-danger">已拒絕</span>`;
+        
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${req.time}</td><td><b>${fromName}</b> ➔ <b>${toName}</b></td><td><strong>${req.item}</strong> (x${req.qty})</td><td>${timeInfo}</td><td>${badgeStr}</td>`;
+        tbody.appendChild(tr);
     });
 }
 
